@@ -1176,7 +1176,7 @@ class SE:
         df = pd.DataFrame(columns=['spike_time', 'spike_cluster', 'spike_amplitude', 'depth', 'probe'])
         for ks_dir in self.ks_dirs:
             # if ops.npy exists, find the sample rate from there
-            sample_rate = extract_waveform.get_fs(ks_dir)
+            sample_rate = extract_waveform.get_sample_rate(ks_dir)
 
             spike_indices = np.load(ks_dir / "spike_times.npy").squeeze()
             spike_times = spike_indices / sample_rate  # Convert spike indices to seconds
@@ -1555,10 +1555,14 @@ class SE:
             neuron_df = neuron_df[neuron_df['neuron'] == neuron]
             if len(neuron_df) == 0:
                 raise ValueError(f"Neuron {neuron} not found in the neuron DataFrame.")
+            
+        #sorted_onset_labels_df = labels_df.sort_values(by='onset')
+
         trial_indices = self.get_trial_indices(labels_df, input_value)
         align_values = np.array(labels_df.loc[trial_indices][align_col].values, dtype=np.float32)
         time_intervals = np.stack(labels_df.loc[trial_indices][['onset', 'offset']].values)
         numerical_indices = np.array(labels_df.loc[trial_indices].index.tolist(), dtype=int)
+        
         prevEventOffs = np.array([labels_df.iloc[i - n_trials_back]['offset'] if i > n_trials_back - 1 and (n_trials_back >= 1) else labels_df.iloc[0]['onset'] - nanpad for i in numerical_indices])
         nextEventOns = np.array([labels_df.iloc[i + n_trials_back]['onset'] if i < len(labels_df) - n_trials_back and (n_trials_back >= 1) else labels_df.iloc[-1]['offset'] + nanpad for i in numerical_indices])
         prevEventOffs[np.isnan(prevEventOffs)] = time_intervals[np.isnan(prevEventOffs), 0]
@@ -1659,23 +1663,27 @@ class SE:
 
         if color_dict is None:
             # If the input is a string, treat it as a single column to color
-            if isinstance(labels_df[cmap_column].values[0], str):
-                unique_labels = labels_df[cmap_column].unique()
-            # If the input is a list of strings, handle multiple label columns
-            elif isinstance(labels_df[cmap_column].values[0], (list, np.ndarray)):
-                color_dict = {}
-                unique_labels = sum(labels_df[cmap_column].values, [])
-                unique_labels = [label for label in unique_labels if not pd.isna(label) and label.lower() != 'nan']
-                unique_labels = np.unique(unique_labels)
+            flattened_labels = []
+            for val in labels_df[cmap_column].values:
+                if isinstance(val, (list, np.ndarray)):
+                    flattened_labels.extend(
+                        [x for x in val if not pd.isna(x) and str(x).lower() != 'nan']
+                    )
+                else:
+                    if not pd.isna(val) and str(val).lower() != 'nan' and val != np.nan:
+                        flattened_labels.append(val)
+
+            unique_labels = np.unique(flattened_labels)
             color_dict = {label: plt.cm.tab20(i % 20) for i, label in enumerate(unique_labels)}
 
         # Map the colors based on the created color dictionary
-        if isinstance(labels_df[cmap_column].values[0], str):
-            labels_df['color'] = labels_df[cmap_column].apply(lambda x: color_dict.get(x, 'black'))
-            labels_df['color'] = labels_df['color'].apply(lambda x: to_hex(x))
-        elif isinstance(labels_df[cmap_column].values[0], (list, np.ndarray)):
-            labels_df['color'] = labels_df[cmap_column].apply(lambda x: [color_dict.get(label, 'black') for label in x])
-            labels_df['color'] = labels_df['color'].apply(lambda x: [to_hex(color) for color in x])
+        def map_color(val):
+            if isinstance(val, (list, np.ndarray)):
+                return [to_hex(color_dict.get(label, 'black')) for label in val]
+            else:
+                return to_hex(color_dict.get(val, 'black'))
+
+        labels_df['color'] = labels_df[cmap_column].apply(map_color)
         return labels_df
     
     def get_event_df(self, task_name: str, enrich: bool = True, make_stim_cue_cols: bool = True,
