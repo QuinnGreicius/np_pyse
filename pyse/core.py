@@ -5,6 +5,7 @@ import librosa
 import soundfile as sf
 import glob
 import re
+import os
 import pandas as pd
 import matplotlib.pyplot as plt
 from typing import Union, List, Optional, Tuple, Dict
@@ -115,6 +116,7 @@ class SE:
         self.task_table, self.task_names, self.task_timings, self.label_dir = self._init_labels(label_dir)
         self.audio_file = self._init_audio(audio_file)
         self.text_grid_dir = self._init_text_grid(text_grid_dir)
+        self.text_grid_gt_dir = self.preproc_root / self.recid / "phones_gt" # set gt dir
         self.artics_old_dir = self._init_artics(artics_old_dir)
         self.artics_new_dir = self._init_artics_new(artics_new_dir)
         
@@ -483,7 +485,13 @@ class SE:
                 return [[np.nan, np.nan, np.nan, label_type, trial_index, label]]
             if not Path(self.text_grid_dir / tg_file).exists():
                 return [[np.nan, np.nan, np.nan, label_type, trial_index, label]]
-            tg = textgrid.TextGrid.fromFile(self.text_grid_dir / tg_file)
+
+            # If the file exists in the gt dir, use it, otherwise use the text grid dir
+            if os.path.exists(self.text_grid_gt_dir / tg_file):
+                tg = textgrid.TextGrid.fromFile(self.text_grid_gt_dir / tg_file)    
+            else:
+                tg = textgrid.TextGrid.fromFile(self.text_grid_dir / tg_file)
+            
             entries = []
             for tier in tg.tiers:
                 if isinstance(tier, textgrid.IntervalTier) and tier.name == tier_name:
