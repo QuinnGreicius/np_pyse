@@ -1020,6 +1020,8 @@ class SE:
         if task_name in ['custom_cv', 'cv']:
             cv_reference = enrich_features.get_cv_reference()
             table = table.merge(cv_reference, left_on='label', right_index=True, how='left')
+            # Remove any rows where label does not contain a "a", "e", "i", "o", or "u"
+            table = table[table['label'].str.contains(r'[aeiou]', case=False, na=False)]
             try:
                 table['vowelOnset'] = self.get_vowelOnset(table)
             except FileNotFoundError:
